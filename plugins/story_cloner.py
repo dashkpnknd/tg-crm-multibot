@@ -773,11 +773,20 @@ async def story_cloner_work(app: Client):
         print(f"[story_cloner/{app.me.id}] Reconnecting after {type(reason).__name__}: {reason}")
         for attempt in range(1, 4):
             try:
-                if app.is_connected:
-                    await app.disconnect()
-                await asyncio.sleep(attempt)
-                await app.connect()
-                await app.get_me()
+                async with app.story_api_lock:
+                    if app.is_initialized and app.is_connected:
+                        # Client.disconnect() rejects initialized Pyrogram clients.
+                        # Restart only the network session so the account tasks
+                        # and their SQLite cursors remain intact.
+                        await app.session.stop()
+                        await asyncio.sleep(attempt)
+                        await app.session.start()
+                    else:
+                        if app.is_connected:
+                            await app.disconnect()
+                        await asyncio.sleep(attempt)
+                        await app.connect()
+                    await app.get_me()
                 return True
             except (AuthKeyUnregistered, SessionRevoked, UserDeactivated):
                 raise
